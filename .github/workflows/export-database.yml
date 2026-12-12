@@ -1,0 +1,73 @@
+
+name: Secure Database Export
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check Supabase CLI
+        run: npx --yes supabase@latest --version
+
+      - name: Export database roles
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          npx --yes supabase@latest db dump \
+            --remote="$DB_URL" \
+            -f roles.sql --role-only
+
+      - name: Export database schema
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          npx --yes supabase@latest db dump \
+            --remote="$DB_URL" \
+            -f schema.sql
+
+      - name: Export database data
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          npx --yes supabase@latest db dump \
+            --remote="$DB_URL" \
+            -f data.sql --use-copy --data-only
+
+      - name: Verify and encrypt
+        env:
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+        run: |
+          set -e
+          test -s roles.sql
+          test -s schema.sql
+          test -s data.sql
+
+          tar -czf database-export.tar.gz \
+            roles.sql schema.sql data.sql
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$BACKUP_PASSWORD" \
+            --symmetric --cipher-algo AES256 \
+            --output database-export.tar.gz.gpg \
+            database-export.tar.gz
+
+          rm -f roles.sql schema.sql data.sql database-export.tar.gz
+
+      - name: Upload encrypted export
+        uses: actions/upload-artifact@v4
+        with:
+          name: moshtiyar-database-export
+          path: database-export.tar.gz.gpg
+          retention-days: 1
