@@ -2,6 +2,11 @@
 name: Secure Supabase Storage Export
 
 on:
+  push:
+    branches:
+      - migration/standalone
+    paths:
+      - .github/workflows/export-storage.yml
   workflow_dispatch:
 
 permissions:
