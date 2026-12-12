@@ -7,11 +7,11 @@ on:
 
 jobs:
   backup-db:
+    if: false
     name: Database Backup
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Dump Database via Docker
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -21,7 +21,6 @@ jobs:
           docker run --rm -e DATABASE_URL="$DATABASE_URL" postgres:17-alpine sh -c 'pg_dump "$DATABASE_URL" --no-owner --no-acl' > "backups/db_${TIMESTAMP}.sql"
           gzip "backups/db_${TIMESTAMP}.sql"
           echo "Backup: db_${TIMESTAMP}.sql.gz"
-
       - name: Upload Backup
         uses: actions/upload-artifact@v4
         with:
@@ -36,7 +35,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Archive Code
         run: |
           TIMESTAMP=$(date +"%Y-%m-%d")
@@ -50,3 +48,4 @@ jobs:
           name: code-backup-${{ github.run_number }}
           path: backups/*.tar.gz
           retention-days: 30
+          
