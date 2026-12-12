@@ -2,6 +2,11 @@
 name: Secure Full Database Export
 
 on:
+  push:
+    branches:
+      - migration/standalone
+    paths:
+      - .github/workflows/export-database.yml
   workflow_dispatch:
 
 permissions:
@@ -9,15 +14,26 @@ permissions:
 
 jobs:
   export:
+    name: Encrypted PostgreSQL Export
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
     steps:
-      - name: Export full PostgreSQL database
+      - name: Validate secrets
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+        run: |
+          set -e
+          test -n "$DATABASE_URL"
+          test -n "$BACKUP_PASSWORD"
+          echo "Required secrets are available."
+
+      - name: Export PostgreSQL database
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p export
 
           docker run --rm \
@@ -27,12 +43,14 @@ jobs:
             sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file=/export/moshtiyar.dump'
 
           test -s export/moshtiyar.dump
+          ls -lh export/moshtiyar.dump
 
       - name: Encrypt database export
         env:
           BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
         run: |
-          set -e
+          set -euo pipefail
+
           gpg --batch --yes --pinentry-mode loopback \
             --passphrase "$BACKUP_PASSWORD" \
             --symmetric --cipher-algo AES256 \
@@ -40,11 +58,15 @@ jobs:
             export/moshtiyar.dump
 
           test -s moshtiyar-database.dump.gpg
-          rm -rf export
+          gpg --batch --list-packets moshtiyar-database.dump.gpg >/dev/null
 
-      - name: Upload encrypted export
+          rm -rf export
+          echo "Encrypted export created successfully."
+
+      - name: Upload encrypted database
         uses: actions/upload-artifact@v4
         with:
           name: moshtiyar-full-database
           path: moshtiyar-database.dump.gpg
+          if-no-files-found: error
           retention-days: 1
