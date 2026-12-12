@@ -1,0 +1,218 @@
+
+name: Secure Supabase Storage Export
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-storage:
+    name: Export and Encrypt Storage Files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Validate secrets
+        env:
+          SUPABASE_URL: https://ocxlarkkpowlztgtcuyf.supabase.co
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_URL"
+          test -n "$SERVICE_KEY"
+          test -n "$BACKUP_PASSWORD"
+          echo "Required secrets are available."
+
+      - name: Download all Storage objects
+        env:
+          SUPABASE_URL: https://ocxlarkkpowlztgtcuyf.supabase.co
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p storage-export
+
+          cat > /tmp/export-storage.mjs <<'NODE'
+          import fs from 'node:fs/promises';
+          import path from 'node:path';
+
+          const base = process.env.SUPABASE_URL;
+          const key = process.env.SERVICE_KEY;
+          const buckets = [
+            'brand-logos',
+            'product-images',
+            'business-images'
+          ];
+
+          const headers = {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json'
+          };
+
+          async function request(url, options = {}) {
+            let lastError;
+
+            for (let attempt = 1; attempt <= 4; attempt++) {
+              try {
+                const response = await fetch(url, {
+                  ...options,
+                  headers: { ...headers, ...(options.headers || {}) }
+                });
+
+                if (response.ok) return response;
+
+                const message = await response.text();
+                throw new Error(
+                  `HTTP ${response.status}: ${message.slice(0, 500)}`
+                );
+              } catch (error) {
+                lastError = error;
+                if (attempt < 4) {
+                  await new Promise(resolve =>
+                    setTimeout(resolve, attempt * 2000)
+                  );
+                }
+              }
+            }
+
+            throw lastError;
+          }
+
+          let total = 0;
+
+          async function exportBucket(bucket) {
+            const visited = new Set();
+
+            async function walk(prefix) {
+              if (visited.has(prefix)) return;
+              visited.add(prefix);
+
+              let offset = 0;
+              const limit = 100;
+
+              while (true) {
+                const response = await request(
+                  `${base}/storage/v1/object/list/${encodeURIComponent(bucket)}`,
+                  {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      prefix,
+                      limit,
+                      offset,
+                      sortBy: { column: 'name', order: 'asc' }
+                    })
+                  }
+                );
+
+                const entries = await response.json();
+
+                if (!Array.isArray(entries)) {
+                  throw new Error(`Unexpected listing for ${bucket}`);
+                }
+
+                for (const item of entries) {
+                  if (!item.name || item.name.includes('..')) {
+                    throw new Error('Unsafe or invalid object name');
+                  }
+
+                  const objectPath = prefix
+                    ? `${prefix}/${item.name}`
+                    : item.name;
+
+                  if (item.id === null && item.metadata === null) {
+                    await walk(objectPath);
+                    continue;
+                  }
+
+                  const encodedPath = objectPath
+                    .split('/')
+                    .map(encodeURIComponent)
+                    .join('/');
+
+                  const download = await request(
+                    `${base}/storage/v1/object/${encodeURIComponent(bucket)}/${encodedPath}`
+                  );
+
+                  const destination = path.join(
+                    'storage-export',
+                    bucket,
+                    ...objectPath.split('/')
+                  );
+
+                  await fs.mkdir(path.dirname(destination), {
+                    recursive: true
+                  });
+
+                  await fs.writeFile(
+                    destination,
+                    Buffer.from(await download.arrayBuffer())
+                  );
+
+                  total++;
+                  console.log(`Downloaded: ${bucket}/${objectPath}`);
+                }
+
+                if (entries.length < limit) break;
+                offset += limit;
+              }
+            }
+
+            console.log(`Starting bucket: ${bucket}`);
+            await walk('');
+          }
+
+          for (const bucket of buckets) {
+            await exportBucket(bucket);
+          }
+
+          if (total === 0) {
+            throw new Error('No Storage objects were downloaded.');
+          }
+
+          console.log(`Total downloaded objects: ${total}`);
+          NODE
+
+          node /tmp/export-storage.mjs
+
+          test -d storage-export
+          echo "Storage download completed."
+
+      - name: Create and encrypt archive
+        env:
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          tar -czf moshtiyar-storage.tar.gz storage-export
+
+          test -s moshtiyar-storage.tar.gz
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$BACKUP_PASSWORD" \
+            --symmetric --cipher-algo AES256 \
+            --output moshtiyar-storage.tar.gz.gpg \
+            moshtiyar-storage.tar.gz
+
+          test -s moshtiyar-storage.tar.gz.gpg
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$BACKUP_PASSWORD" \
+            --decrypt \
+            --output /dev/null \
+            moshtiyar-storage.tar.gz.gpg
+
+          rm -rf storage-export moshtiyar-storage.tar.gz
+
+          echo "Encrypted Storage archive verified."
+
+      - name: Upload encrypted Storage archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: moshtiyar-storage-export
+          path: moshtiyar-storage.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 1
