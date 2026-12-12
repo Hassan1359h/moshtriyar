@@ -1,5 +1,5 @@
 
-name: Secure Database Export
+name: Secure Full Database Export
 
 on:
   workflow_dispatch:
@@ -10,64 +10,41 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     steps:
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Check Supabase CLI
-        run: npx --yes supabase@latest --version
-
-      - name: Export database roles
+      - name: Export full PostgreSQL database
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
-          npx --yes supabase@latest db dump \
-            --remote="$DB_URL" \
-            -f roles.sql --role-only
+          set -e
+          mkdir -p export
 
-      - name: Export database schema
-        env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: |
-          npx --yes supabase@latest db dump \
-            --remote="$DB_URL" \
-            -f schema.sql
+          docker run --rm \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -v "$PWD/export:/export" \
+            postgres:17-alpine \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file=/export/moshtiyar.dump'
 
-      - name: Export database data
-        env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
-        run: |
-          npx --yes supabase@latest db dump \
-            --remote="$DB_URL" \
-            -f data.sql --use-copy --data-only
+          test -s export/moshtiyar.dump
 
-      - name: Verify and encrypt
+      - name: Encrypt database export
         env:
           BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
         run: |
           set -e
-          test -s roles.sql
-          test -s schema.sql
-          test -s data.sql
-
-          tar -czf database-export.tar.gz \
-            roles.sql schema.sql data.sql
-
           gpg --batch --yes --pinentry-mode loopback \
             --passphrase "$BACKUP_PASSWORD" \
             --symmetric --cipher-algo AES256 \
-            --output database-export.tar.gz.gpg \
-            database-export.tar.gz
+            --output moshtiyar-database.dump.gpg \
+            export/moshtiyar.dump
 
-          rm -f roles.sql schema.sql data.sql database-export.tar.gz
+          test -s moshtiyar-database.dump.gpg
+          rm -rf export
 
       - name: Upload encrypted export
         uses: actions/upload-artifact@v4
         with:
-          name: moshtiyar-database-export
-          path: database-export.tar.gz.gpg
+          name: moshtiyar-full-database
+          path: moshtiyar-database.dump.gpg
           retention-days: 1
