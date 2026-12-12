@@ -24,7 +24,7 @@ jobs:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
           BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
         run: |
-          set -e
+          set -euo pipefail
           test -n "$DATABASE_URL"
           test -n "$BACKUP_PASSWORD"
           echo "Required secrets are available."
@@ -44,8 +44,9 @@ jobs:
 
           test -s export/moshtiyar.dump
           ls -lh export/moshtiyar.dump
+          echo "Database export completed."
 
-      - name: Encrypt database export
+      - name: Encrypt and verify database export
         env:
           BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
         run: |
@@ -58,10 +59,16 @@ jobs:
             export/moshtiyar.dump
 
           test -s moshtiyar-database.dump.gpg
-          gpg --batch --list-packets moshtiyar-database.dump.gpg >/dev/null
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase "$BACKUP_PASSWORD" \
+            --decrypt \
+            --output /dev/null \
+            moshtiyar-database.dump.gpg
+
+          echo "Encrypted database verified successfully."
 
           rm -rf export
-          echo "Encrypted export created successfully."
 
       - name: Upload encrypted database
         uses: actions/upload-artifact@v4
