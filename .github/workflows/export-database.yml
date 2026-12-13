@@ -29,7 +29,7 @@ jobs:
           test -n "$BACKUP_PASSWORD"
           echo "Required secrets are available."
 
-      - name: Export PostgreSQL database
+      - name: Export full database and public schema
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
@@ -40,11 +40,27 @@ jobs:
             -e DATABASE_URL="$DATABASE_URL" \
             -v "$PWD/export:/export" \
             postgres:17-alpine \
-            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file=/export/moshtiyar.dump'
+            sh -c '
+              set -e
+              pg_dump "$DATABASE_URL" \
+                --format=custom \
+                --no-owner \
+                --no-acl \
+                --file=/export/moshtiyar.dump
+
+              pg_dump "$DATABASE_URL" \
+                --schema-only \
+                --no-owner \
+                --no-acl \
+                --schema=public \
+                --file=/export/customer-yar-public-schema.sql
+            '
 
           test -s export/moshtiyar.dump
-          ls -lh export/moshtiyar.dump
-          echo "Database export completed."
+          test -s export/customer-yar-public-schema.sql
+
+          ls -lh export/
+          echo "Full database and public schema exported."
 
       - name: Encrypt and verify database export
         env:
@@ -68,8 +84,6 @@ jobs:
 
           echo "Encrypted database verified successfully."
 
-          rm -rf export
-
       - name: Upload encrypted database
         uses: actions/upload-artifact@v4
         with:
@@ -77,3 +91,15 @@ jobs:
           path: moshtiyar-database.dump.gpg
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload public schema
+        uses: actions/upload-artifact@v4
+        with:
+          name: customer-yar-public-schema
+          path: export/customer-yar-public-schema.sql
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf export
