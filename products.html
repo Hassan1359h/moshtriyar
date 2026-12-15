@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -38,7 +39,6 @@ body{font-family:Vazirmatn,sans-serif;background:#f1f5f9;margin:0;padding:20px;p
 </style>
 </head>
 <body>
-
 <div class="header">
     <h1>📦 <span id="pageTitle">محصولات</span></h1>
     <button class="btn-add" onclick="openAdd()">+ افزودن <span id="btnAddLabel">محصول</span></button>
@@ -52,7 +52,6 @@ body{font-family:Vazirmatn,sans-serif;background:#f1f5f9;margin:0;padding:20px;p
     <div class="modal-box">
         <h2 id="modalTitle">افزودن <span id="modalTypeLabel">محصول</span></h2>
         <input type="hidden" id="productId">
-
         <div class="preview" id="preview" onclick="document.getElementById('fileInput').click()">
             <span id="previewText">📸 برای انتخاب عکس کلیک کن</span>
         </div>
@@ -62,7 +61,6 @@ body{font-family:Vazirmatn,sans-serif;background:#f1f5f9;margin:0;padding:20px;p
             <label>نام <span id="fieldNameLabel">محصول</span> *</label>
             <input type="text" id="name" placeholder="نام را وارد کن">
         </div>
-
         <div class="field">
             <label>قیمت (تومان)</label>
             <input type="number" id="price" placeholder="150000">
@@ -72,14 +70,12 @@ body{font-family:Vazirmatn,sans-serif;background:#f1f5f9;margin:0;padding:20px;p
             <label>توضیحات</label>
             <textarea id="description" placeholder="توضیح مختصر..."></textarea>
         </div>
-
         <div id="extraFieldsWrap" style="display:none;">
             <div class="extra-section">
                 <div class="extra-title">📋 اطلاعات تخصصی</div>
                 <div id="extraFields"></div>
             </div>
         </div>
-
         <div class="btns">
             <button class="btn-save" id="saveBtn" onclick="saveProduct()">💾 ذخیره</button>
             <button class="btn-cancel" onclick="closeModal()">انصراف</button>
@@ -101,23 +97,43 @@ if (!(await checkPlanGuard())) {
 let products = [];
 let me = null;
 let imageUrl = '';
+let imageUploadPromise = Promise.resolve();
+let imageUploadError = null;
+let isUploadingImage = false;
+let uploadVersion = 0;
 let businessType = 'shop';
 let myLabels = null;
 
 const { data: { session } } = await supabase.auth.getSession();
-if (!session) { window.location.href = 'login.html'; }
+if (!session) {
+    window.location.href = 'login.html';
+}
 me = session.user;
 
 businessType = await loadBusinessType(supabase, me.id);
 myLabels = getLabels(businessType);
 
-const setTxt = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+};
+
 setTxt('pageTitle', myLabels.products);
 setTxt('btnAddLabel', myLabels.product);
 setTxt('modalTypeLabel', myLabels.product);
 setTxt('fieldNameLabel', myLabels.product);
 
-// 🎯 رندر فیلدهای تخصصی
+function resetImageUpload() {
+    uploadVersion++;
+    imageUrl = '';
+    imageUploadPromise = Promise.resolve();
+    imageUploadError = null;
+    isUploadingImage = false;
+    document.getElementById('fileInput').value = '';
+    document.getElementById('saveBtn').textContent = '💾 ذخیره';
+}
+
+// رندر فیلدهای تخصصی
 function renderExtraFields(metadata) {
     const container = document.getElementById('extraFields');
     const wrap = document.getElementById('extraFieldsWrap');
@@ -133,14 +149,13 @@ function renderExtraFields(metadata) {
     }
 
     wrap.style.display = 'block';
-
     fields.forEach(f => {
         const div = document.createElement('div');
         div.className = 'field';
 
         const val = metadata?.[f.key] ?? '';
-
         let inputHtml = '';
+
         if (f.type === 'select') {
             inputHtml = '<select id="extra_' + f.key + '">';
             inputHtml += '<option value="">انتخاب کن...</option>';
@@ -163,14 +178,18 @@ function renderExtraFields(metadata) {
 function collectExtraFields() {
     const metadata = {};
     const fields = BUSINESS_FIELDS[businessType] || [];
+
     fields.forEach(f => {
         const el = document.getElementById('extra_' + f.key);
         if (el && el.value) metadata[f.key] = el.value;
     });
+
     return metadata;
 }
 
 window.openAdd = function() {
+    resetImageUpload();
+
     document.getElementById('modalTitle').textContent = 'افزودن ' + myLabels.product;
     document.getElementById('productId').value = '';
     document.getElementById('name').value = '';
@@ -178,7 +197,7 @@ window.openAdd = function() {
     document.getElementById('description').value = '';
     document.getElementById('preview').innerHTML = '<span id="previewText">📸 برای انتخاب عکس کلیک کن</span>';
     document.getElementById('deleteBtn').style.display = 'none';
-    imageUrl = '';
+
     renderExtraFields({});
     document.getElementById('modal').classList.add('show');
 };
@@ -187,63 +206,138 @@ window.closeModal = function() {
     document.getElementById('modal').classList.remove('show');
 };
 
-document.getElementById('fileInput').onchange = async (e) => {
+document.getElementById('fileInput').onchange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    if (!file.type.startsWith('image/')) {
+        alert('لطفاً یک فایل تصویری انتخاب کن.');
+        e.target.value = '';
+        return;
+    }
+
+    const currentVersion = ++uploadVersion;
+
+    imageUrl = '';
+    imageUploadError = null;
+    isUploadingImage = true;
+
+    const btn = document.getElementById('saveBtn');
+    if (!btn.disabled) {
+        btn.textContent = 'در حال بارگذاری عکس...';
+    }
+
     const reader = new FileReader();
     reader.onload = (ev) => {
-        document.getElementById('preview').innerHTML = '<img src="' + ev.target.result + '">';
+        document.getElementById('preview').innerHTML =
+            '<img src="' + ev.target.result + '">';
     };
     reader.readAsDataURL(file);
 
-    try {
-        const ext = file.name.split('.').pop();
-        const fileName = me.id + '-' + Date.now() + '.' + ext;
-        const { error } = await supabase.storage.from('product-images').upload(fileName, file);
-        if (error) throw error;
-        const { data } = supabase.storage.from('product-images').getPublicUrl(fileName);
-        imageUrl = data.publicUrl;
-    } catch (err) {
-        alert('خطا در آپلود عکس: ' + err.message);
-    }
+    imageUploadPromise = (async () => {
+        try {
+            const ext = file.name.split('.').pop() || 'jpg';
+            const fileName = me.id + '-' + Date.now() + '.' + ext;
+
+            const { error } = await supabase.storage
+                .from('product-images')
+                .upload(fileName, file);
+
+            if (error) throw error;
+
+            const { data } = supabase.storage
+                .from('product-images')
+                .getPublicUrl(fileName);
+
+            if (!data?.publicUrl) {
+                throw new Error('آدرس تصویر دریافت نشد');
+            }
+
+            if (currentVersion === uploadVersion) {
+                imageUrl = data.publicUrl;
+            }
+
+        } catch (err) {
+            if (currentVersion === uploadVersion) {
+                imageUploadError = err;
+                alert('خطا در آپلود عکس: ' + err.message);
+            }
+        } finally {
+            if (currentVersion === uploadVersion) {
+                isUploadingImage = false;
+
+                if (!btn.disabled) {
+                    btn.textContent = '💾 ذخیره';
+                }
+            }
+        }
+    })();
 };
 
 window.saveProduct = async function() {
     const name = document.getElementById('name').value.trim();
-    if (!name) { alert('نام رو وارد کن'); return; }
+
+    if (!name) {
+        alert('نام رو وارد کن');
+        return;
+    }
 
     const btn = document.getElementById('saveBtn');
-    btn.disabled = true;
-    btn.textContent = 'در حال ذخیره...';
+    if (btn.disabled) return;
 
-    const payload = {
-        user_id: me.id,
-        business_type: businessType,
-        name: name,
-        price: parseInt(document.getElementById('price').value) || 0,
-        description: document.getElementById('description').value.trim() || null,
-        image_url: imageUrl || null,
-        metadata: collectExtraFields()
-    };
+    btn.disabled = true;
 
     try {
+        if (isUploadingImage) {
+            btn.textContent = 'در انتظار آپلود عکس...';
+        } else {
+            btn.textContent = 'در حال ذخیره...';
+        }
+
+        // تا پایان آپلود عکس صبر کن
+        await imageUploadPromise;
+
+        if (imageUploadError) {
+            alert('آپلود عکس موفق نبود. لطفاً دوباره عکس را انتخاب کن.');
+            return;
+        }
+
+        if (isUploadingImage) {
+            throw new Error('آپلود عکس هنوز کامل نشده است. دوباره تلاش کن.');
+        }
+
+        btn.textContent = 'در حال ذخیره...';
+
+        // اطلاعات پس از پایان آپلود ساخته می‌شوند
+        const payload = {
+            user_id: me.id,
+            business_type: businessType,
+            name: name,
+            price: parseInt(document.getElementById('price').value) || 0,
+            description: document.getElementById('description').value.trim() || null,
+            image_url: imageUrl || null,
+            metadata: collectExtraFields()
+        };
+
         const id = document.getElementById('productId').value;
         let res;
+
         if (id) {
             res = await supabase.from('products').update(payload).eq('id', id);
         } else {
             res = await supabase.from('products').insert(payload);
         }
+
         if (res.error) throw res.error;
 
         closeModal();
         await loadProducts();
+
     } catch (err) {
         alert('خطا: ' + err.message);
     } finally {
         btn.disabled = false;
-        btn.textContent = 'ذخیره';
+        btn.textContent = '💾 ذخیره';
     }
 };
 
@@ -256,7 +350,8 @@ async function loadProducts() {
         .order('created_at', { ascending: false });
 
     if (error) {
-        document.getElementById('grid').innerHTML = '<div class="loading">خطا: ' + error.message + '</div>';
+        document.getElementById('grid').innerHTML =
+            '<div class="loading">خطا: ' + error.message + '</div>';
         return;
     }
 
@@ -266,27 +361,31 @@ async function loadProducts() {
 
 function render() {
     const grid = document.getElementById('grid');
+
     if (!products.length) {
         grid.innerHTML = '<div class="loading">هنوز ' + myLabels.product + 'ی نداری</div>';
         return;
     }
 
     const fields = BUSINESS_FIELDS[businessType] || [];
-
     grid.innerHTML = '';
+
     products.forEach(p => {
         const card = document.createElement('div');
         card.className = 'card';
 
         let metaHtml = '';
+
         if (p.metadata && Object.keys(p.metadata).length > 0) {
             metaHtml = '<div class="meta">';
+
             fields.forEach(f => {
                 const v = p.metadata[f.key];
                 if (v) {
                     metaHtml += '<span>' + f.label + ': ' + v + '</span>';
                 }
             });
+
             metaHtml += '</div>';
         }
 
@@ -297,21 +396,26 @@ function render() {
             metaHtml;
 
         card.onclick = () => {
+            resetImageUpload();
+
             document.getElementById('modalTitle').textContent = 'ویرایش ' + myLabels.product;
             document.getElementById('productId').value = p.id;
             document.getElementById('name').value = p.name || '';
             document.getElementById('price').value = p.price || '';
             document.getElementById('description').value = p.description || '';
             imageUrl = p.image_url || '';
+
             if (p.image_url) {
                 document.getElementById('preview').innerHTML = '<img src="' + p.image_url + '">';
             } else {
                 document.getElementById('preview').innerHTML = '<span>📸 برای انتخاب عکس کلیک کن</span>';
             }
+
             renderExtraFields(p.metadata || {});
             document.getElementById('deleteBtn').style.display = 'block';
             document.getElementById('modal').classList.add('show');
         };
+
         grid.appendChild(card);
     });
 }
@@ -319,9 +423,16 @@ function render() {
 window.deleteProduct = async function() {
     const id = document.getElementById('productId').value;
     if (!id) return;
+
     if (!confirm('از حذف این ' + myLabels.product + ' مطمئنید؟')) return;
+
     const { error } = await supabase.from('products').delete().eq('id', id);
-    if (error) { alert('خطا: ' + error.message); return; }
+
+    if (error) {
+        alert('خطا: ' + error.message);
+        return;
+    }
+
     closeModal();
     await loadProducts();
 };
