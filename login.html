@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -5,10 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#2563eb">
     <title>ورود / ثبت‌نام | مشتری‌یار</title>
-    <link rel="canonical" href="https://moshtriyar.ir/login.html">
+    <link rel="canonical" href="https://moshtiyar.ir/login.html">
     <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
     <link rel="icon" href="icon-192.png">
-    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onloadTurnstileCallback" async defer></script>
 
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -214,12 +214,6 @@
 
         .plan-badge.show { display: block; }
 
-        .captcha-container {
-            display: flex;
-            justify-content: center;
-            margin-bottom: 16px;
-        }
-
         @media (max-width: 480px) {
             .box { padding: 30px 22px; }
             h1 { font-size: 20px; }
@@ -304,10 +298,6 @@
                 <input type="password" id="password" required placeholder="حداقل ۶ کاراکتر" minlength="6">
             </div>
 
-            <div class="captcha-container">
-                <div id="turnstile-widget"></div>
-            </div>
-
             <button type="submit" class="btn-main" id="submitBtn">ورود</button>
             <p class="message" id="message"></p>
 
@@ -339,7 +329,6 @@
         const authForm = document.getElementById('authForm');
         const planBadge = document.getElementById('planBadge');
 
-        // ساخت فهرست انواع کسب‌وکار از فایل labels.js
         BUSINESS_TYPES.forEach((business) => {
             const option = document.createElement('option');
             option.value = business.value;
@@ -400,7 +389,6 @@
         tabLogin.addEventListener('click', () => setMode('login'));
         tabSignup.addEventListener('click', () => setMode('signup'));
 
-        // حالت اولیه؛ فیلدهای ثبت‌نام در صفحه ورود اجباری نیستند.
         setMode('login');
 
         Promise.race([
@@ -421,7 +409,6 @@
             message.className = 'message ' + type;
         }
 
-        // تبدیل اعداد فارسی و عربی به انگلیسی
         function normalizePhone(value) {
             return value
                 .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
@@ -429,86 +416,38 @@
                 .replace(/[\s-]/g, '');
         }
 
-        // اعتبارسنجی شماره موبایل ایران
         function validatePhone(phone) {
-            if (!/^09[0-9]{9}$/.test(phone)) {
-                return false;
-            }
-
-            // رد شماره‌هایی که تمام ارقامشان یکسان است
-            if (/^([0-9])\1{10}$/.test(phone)) {
-                return false;
-            }
-
-            // رد شماره‌هایی مانند 09111111111 و 09222222222
-            if (/^09([0-9])\1{8}$/.test(phone)) {
-                return false;
-            }
-
+            if (!/^09[0-9]{9}$/.test(phone)) return false;
+            if (/^([0-9])\1{10}$/.test(phone)) return false;
+            if (/^09([0-9])\1{8}$/.test(phone)) return false;
             return true;
-        }
-
-        // بارگذاری کپچا با روش callback خودکار نسخه فعلی
-        let loginCaptchaWidgetId = null;
-
-        window.onloadTurnstileCallback = function () {
-            if (!window.turnstile || loginCaptchaWidgetId !== null) return;
-
-            const container = document.getElementById('turnstile-widget');
-            if (!container) return;
-
-            loginCaptchaWidgetId = window.turnstile.render(container, {
-                sitekey: '0x4AAAAAAFFcLOx_YxUy2aw8',
-
-                callback: function (token) {
-                    console.log('Captcha verified');
-                    submitBtn.disabled = false;
-                },
-
-                'expired-callback': function () {
-                    submitBtn.disabled = true;
-                }
-            });
-        };
-
-        // اگر اسکریپت قبل از اجرای ماژول بارگذاری شده باشد
-        if (window.turnstile) {
-            window.onloadTurnstileCallback();
         }
 
         document.getElementById('forgotLink').addEventListener('click', async (e) => {
             e.preventDefault();
 
             const email = prompt('ایمیل خود را وارد کنید تا لینک بازیابی ارسال شود:');
-            if (!email) return;
+            if (!email || !email.trim()) return;
 
-            const captchaToken = getCaptchaToken();
+            try {
+                const { error } = await supabase.auth.resetPasswordForEmail(
+                    email.trim(),
+                    {
+                        redirectTo: window.location.origin +
+                            window.location.pathname.replace(
+                                'login.html',
+                                'reset-password.html'
+                            )
+                    }
+                );
 
-            if (!captchaToken) {
-                alert('❌ لطفاً ابتدا کپچا را تایید کنید.');
-                return;
-            }
+                if (error) throw error;
 
-            const { error } = await supabase.auth.resetPasswordForEmail(email, {
-                redirectTo: window.location.origin +
-                    window.location.pathname.replace('login.html', 'reset-password.html'),
-                captchaToken: captchaToken
-            });
-
-            if (error) {
-                alert('❌ خطا: ' + error.message);
-
-                if (window.turnstile && loginCaptchaWidgetId !== null) {
-                    window.turnstile.reset(loginCaptchaWidgetId);
-                }
-            } else {
-                alert('✅ لینک بازیابی به ایمیل شما ارسال شد.');
+                alert('✅ اگر این ایمیل در سامانه ثبت شده باشد، لینک بازیابی ارسال خواهد شد.');
+            } catch (error) {
+                alert('❌ خطا در ارسال لینک بازیابی: ' + (error.message || 'خطای نامشخص'));
             }
         });
-
-        function getCaptchaToken() {
-            return document.querySelector('[name="cf-turnstile-response"]')?.value || '';
-        }
 
         authForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -524,19 +463,12 @@
             showMessage('در حال پردازش...', 'info');
 
             try {
-                const captchaToken = getCaptchaToken();
-
-                if (!captchaToken) {
-                    throw new Error('لطفاً کپچا را تایید کنید.');
-                }
-
                 if (mode === 'login') {
                     const supabaseStart = performance.now();
 
                     const { error } = await supabase.auth.signInWithPassword({
                         email,
-                        password,
-                        options: { captchaToken: captchaToken }
+                        password
                     });
 
                     const supabaseTime = (
@@ -544,7 +476,7 @@
                     ).toFixed(2);
 
                     if (new URLSearchParams(window.location.search).get('debug') === '1') {
-                        alert('زمان پاسخ درخواست ورود Supabase: ' + supabaseTime + ' ثانیه');
+                        alert('زمان پاسخ درخواست ورود: ' + supabaseTime + ' ثانیه');
                     }
 
                     if (error) throw error;
@@ -594,8 +526,7 @@
                                 terms_accepted: true,
                                 terms_version: '2026-11-07-v1',
                                 sms_terms_accepted: true
-                            },
-                            captchaToken: captchaToken
+                            }
                         }
                     });
 
@@ -612,7 +543,6 @@
                         throw error;
                     }
 
-                    // ارسال ایمیل خوش‌آمدگویی
                     try {
                         await fetch('/api/send-email', {
                             method: 'POST',
@@ -624,12 +554,11 @@
                             })
                         });
 
-                        console.log('Welcome email sent');
+                        console.log('Welcome email request completed');
                     } catch (emailErr) {
                         console.warn('Welcome email failed:', emailErr);
                     }
 
-                    // اطلاع‌رسانی ثبت‌نام به مدیر
                     try {
                         await fetch('/api/send-email', {
                             method: 'POST',
@@ -645,12 +574,15 @@
                             })
                         });
 
-                        console.log('Admin notified about new user');
+                        console.log('Admin notification request completed');
                     } catch (adminErr) {
                         console.warn('Admin notification failed:', adminErr);
                     }
 
-                    showMessage('✅ ثبت‌نام موفق! حالا ایمیل خود را بررسی و سپس وارد شوید.', 'success');
+                    showMessage(
+                        '✅ ثبت‌نام موفق! حالا ایمیل خود را بررسی و سپس وارد شوید.',
+                        'success'
+                    );
 
                     setTimeout(() => setMode('login'), 2500);
                 }
@@ -659,54 +591,38 @@
                 let errorMsg = err.message || 'خطای نامشخص';
 
                 if (
-    errorMsg.includes('Email not confirmed') ||
-    errorMsg.includes('email_not_confirmed')
-) {
-    errorMsg =
-        'ایمیل شما هنوز تأیید نشده است. لطفاً صندوق ورودی ایمیل خود را بررسی کنید و روی لینک تأیید حساب کاربری کلیک کنید. پوشه Spam را نیز بررسی کنید.';
+                    errorMsg.includes('Email not confirmed') ||
+                    errorMsg.includes('email_not_confirmed')
+                ) {
+                    errorMsg =
+                        'ایمیل شما هنوز تأیید نشده است. لطفاً صندوق ورودی ایمیل خود را بررسی کنید و روی لینک تأیید حساب کاربری کلیک کنید. پوشه Spam را نیز بررسی کنید.';
 
-} else if (errorMsg.includes('Invalid login credentials')) {
-    errorMsg = 'ایمیل یا رمز عبور اشتباه است.';
+                } else if (errorMsg.includes('Invalid login credentials')) {
+                    errorMsg = 'ایمیل یا رمز عبور اشتباه است.';
 
-} else if (errorMsg.includes('User already registered')) {
-    errorMsg = 'این ایمیل قبلاً ثبت‌نام کرده است.';
+                } else if (errorMsg.includes('User already registered')) {
+                    errorMsg = 'این ایمیل قبلاً ثبت‌نام کرده است.';
 
-} else if (errorMsg.includes('Password should be at least')) {
-    errorMsg = 'رمز عبور باید حداقل ۶ کاراکتر باشد.';
+                } else if (errorMsg.includes('Password should be at least')) {
+                    errorMsg = 'رمز عبور باید حداقل ۶ کاراکتر باشد.';
 
-} else if (errorMsg.includes('Unable to validate email')) {
-    errorMsg = 'ایمیل وارد شده معتبر نیست.';
+                } else if (errorMsg.includes('Unable to validate email')) {
+                    errorMsg = 'ایمیل وارد شده معتبر نیست.';
 
-} else if (errorMsg.toLowerCase().includes('captcha')) {
-    errorMsg = 'کپچا تایید نشد. لطفاً دوباره تلاش کنید.';
-}
+                } else if (
+                    errorMsg.toLowerCase().includes('rate limit') ||
+                    errorMsg.toLowerCase().includes('too many requests')
+                ) {
+                    errorMsg = 'تعداد درخواست‌ها زیاد است. لطفاً کمی صبر کنید و دوباره تلاش کنید.';
+
+                } else if (errorMsg.toLowerCase().includes('captcha')) {
+                    errorMsg = 'تنظیمات امنیتی ورود هنوز کامل نشده است. لطفاً بعداً دوباره تلاش کنید.';
+                }
 
                 showMessage('❌ ' + errorMsg, 'error');
 
-                if (window.turnstile && loginCaptchaWidgetId !== null) {
-                    setTimeout(() => {
-                        try {
-                            window.turnstile.reset(loginCaptchaWidgetId);
-                        } catch (resetError) {
-                            console.warn('Turnstile reset failed:', resetError);
-                        }
-                    }, 3000);
-                }
-
             } finally {
-                submitBtn.disabled = !getCaptchaToken();
-
-                const checkCaptcha = setInterval(() => {
-                    if (getCaptchaToken()) {
-                        submitBtn.disabled = false;
-                        clearInterval(checkCaptcha);
-                    }
-                }, 500);
-
-                setTimeout(() => {
-                    clearInterval(checkCaptcha);
-                    submitBtn.disabled = !getCaptchaToken();
-                }, 10000);
+                submitBtn.disabled = false;
             }
         });
     </script>
