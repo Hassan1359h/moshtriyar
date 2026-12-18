@@ -122,6 +122,11 @@ body{font-family:Vazirmatn,Tahoma,sans-serif;background:#f1f5f9;color:#0f172a;li
     <input type="checkbox" id="doNotDisturb" style="width:20px;height:20px;cursor:pointer;">
     <label for="doNotDisturb" style="margin:0;cursor:pointer;font-weight:700;color:#92400e;">🔕 مزاحم نشو (یادآوری نشه)</label>
 </div>
+<div class="field" style="display:flex;align-items:flex-start;gap:10px;padding:12px;background:#ecfdf5;border-radius:10px;">
+    <input type="checkbox" id="marketingSmsConsent" style="width:20px;height:20px;cursor:pointer;margin-top:3px;">
+    <label for="marketingSmsConsent" style="margin:0;cursor:pointer;font-weight:700;color:#065f46;">✅ رضایت صریح مشتری برای دریافت پیامک تبلیغاتی ثبت شده است</label>
+</div>
+<p style="font-size:11px;color:#64748b;margin:-8px 0 14px;">این گزینه را فقط پس از دریافت رضایت واقعی مشتری فعال کنید. با غیرفعال‌کردن آن، ارسال تبلیغاتی متوقف می‌شود.</p>
             <div class="field">
                 <label>وضعیت</label>
                 <select id="status">
@@ -264,6 +269,7 @@ function render() {
             <div class="c-info">
                 <div class="c-name">${escapeHtml(c.name || '')}${dndBadge}</div>
                 ${c.phone ? `<div class="c-phone">📱 ${escapeHtml(c.phone)}</div>` : ''}
+                <div style="font-size:11px;color:${c.marketing_sms_consent === true && !c.sms_opted_out_at ? '#059669' : '#b45309'};">${c.marketing_sms_consent === true && !c.sms_opted_out_at ? '✓ رضایت پیامک تبلیغاتی' : 'رضایت پیامک تبلیغاتی ثبت نشده'}</div>
                 <div class="c-meta">
                     ${channelIcon}
                     ${daysAgo(c.last_contact_at)}
@@ -333,6 +339,7 @@ function openAdd() {
  $('preferredChannel').value = 'call';
 $('bestTime').value = 'anytime';
 $('doNotDisturb').checked = false;
+    $('marketingSmsConsent').checked = false;
     $('aiBtn').style.display = 'none';
     $('modal').classList.add('open');
 }
@@ -350,6 +357,7 @@ function openEdit(c) {
 $('bestTime').value = c.best_time || 'anytime';
 $('instagramUsername').value = c.instagram_username || '';
 $('doNotDisturb').checked = c.do_not_disturb || false;
+$('marketingSmsConsent').checked = c.marketing_sms_consent === true && !c.sms_opted_out_at;
     $('aiBtn').style.display = 'block';
     $('modal').classList.add('open');
 }
@@ -375,7 +383,9 @@ $('customerForm').onsubmit = async (e) => {
     preferred_channel: $('preferredChannel').value,
     best_time: $('bestTime').value,
     instagram_username: $('instagramUsername').value.trim() || null,
-    do_not_disturb: $('doNotDisturb').checked
+    do_not_disturb: $('doNotDisturb').checked,
+    marketing_sms_consent: $('marketingSmsConsent').checked,
+    marketing_sms_consent_source: $('marketingSmsConsent').checked ? 'manual' : null
 };
     try {
         if (id) {
