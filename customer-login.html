@@ -67,13 +67,6 @@
       border-color: #3b82f6;
     }
 
-    .captcha-container {
-      display: flex;
-      justify-content: center;
-      margin-top: 20px;
-      min-height: 65px;
-    }
-
     button {
       width: 100%;
       margin-top: 22px;
@@ -138,11 +131,7 @@
         required
       >
 
-      <div class="captcha-container">
-        <div id="turnstileWidget"></div>
-      </div>
-
-      <button id="submitBtn" type="submit" disabled>
+      <button id="submitBtn" type="submit">
         ورود به پنل مشتری
       </button>
 
@@ -154,92 +143,6 @@
     </div>
   </main>
 
-  <!-- ابتدا callbackها تعریف می‌شوند -->
-  <script>
-    window.customerCaptchaToken = '';
-    window.customerTurnstileWidgetId = null;
-    window.customerLoginSubmitting = false;
-
-    window.onCustomerCaptchaSuccess = function(token) {
-      window.customerCaptchaToken = token;
-
-      if (!window.customerLoginSubmitting) {
-        document.getElementById('submitBtn').disabled = false;
-      }
-    };
-
-    window.onCustomerCaptchaExpired = function() {
-      window.customerCaptchaToken = '';
-      document.getElementById('submitBtn').disabled = true;
-    };
-
-    window.onCustomerCaptchaError = function() {
-      window.customerCaptchaToken = '';
-      document.getElementById('submitBtn').disabled = true;
-
-      document.getElementById('message').textContent =
-        'خطا در تأیید کپچا؛ لطفاً دوباره تلاش کنید.';
-
-      document.getElementById('message').className = 'error';
-    };
-
-    window.onCustomerCaptchaLoadError = function() {
-      document.getElementById('message').textContent =
-        'بارگذاری کپچا ناموفق بود. اتصال اینترنت را بررسی و صفحه را دوباره بارگذاری کنید.';
-
-      document.getElementById('message').className = 'error';
-    };
-
-    // ساخت دستی ویجت پس از آماده شدن کتابخانه
-    window.onTurnstileLoaded = function() {
-      const container = document.getElementById('turnstileWidget');
-
-      if (!window.turnstile || !container) {
-        window.onCustomerCaptchaLoadError();
-        return;
-      }
-
-      try {
-        window.customerTurnstileWidgetId =
-          window.turnstile.render(container, {
-            sitekey: '0x4AAAAAAFFcLOx_YxUy2aw8',
-            theme: 'light',
-
-            callback: window.onCustomerCaptchaSuccess,
-            'expired-callback': window.onCustomerCaptchaExpired,
-            'error-callback': window.onCustomerCaptchaError
-          });
-      } catch (error) {
-        console.error('Turnstile initialization error:', error);
-        window.onCustomerCaptchaLoadError();
-      }
-    };
-
-    window.resetCustomerCaptcha = function() {
-      window.customerCaptchaToken = '';
-      document.getElementById('submitBtn').disabled = true;
-
-      if (
-        window.turnstile &&
-        window.customerTurnstileWidgetId !== null
-      ) {
-        try {
-          window.turnstile.reset(window.customerTurnstileWidgetId);
-        } catch (error) {
-          console.error('Turnstile reset error:', error);
-        }
-      }
-    };
-  </script>
-
-  <!-- بارگذاری کپچا به روش Explicit -->
-  <script
-    src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoaded"
-    async
-    defer
-    onerror="onCustomerCaptchaLoadError()"
-  ></script>
-
   <script type="module">
     import { supabase } from './js/supabase.js';
 
@@ -249,6 +152,8 @@
     const submitBtn = document.getElementById('submitBtn');
     const message = document.getElementById('message');
 
+    let loginSubmitting = false;
+
     function showMessage(text, type = '') {
       message.textContent = text;
       message.className = type;
@@ -257,18 +162,17 @@
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
 
-      if (window.customerLoginSubmitting) return;
+      if (loginSubmitting) return;
 
       const email = emailInput.value.trim().toLowerCase();
       const password = passwordInput.value;
-      const captchaToken = window.customerCaptchaToken;
 
-      if (!captchaToken) {
-        showMessage('لطفاً ابتدا کپچا را تأیید کنید.', 'error');
+      if (!email || !password) {
+        showMessage('لطفاً ایمیل و رمز عبور را وارد کنید.', 'error');
         return;
       }
 
-      window.customerLoginSubmitting = true;
+      loginSubmitting = true;
       submitBtn.disabled = true;
 
       showMessage('در حال بررسی اطلاعات ورود...');
@@ -278,10 +182,7 @@
       try {
         const { data, error } = await supabase.auth.signInWithPassword({
           email,
-          password,
-          options: {
-            captchaToken
-          }
+          password
         });
 
         if (error) throw error;
@@ -311,8 +212,6 @@
       } catch (error) {
         console.error('Customer login error:', error);
 
-        // اگر ورود انجام شده ولی بررسی دسترسی شکست خورده،
-        // نشست کاربر باز باقی نماند.
         if (authenticated) {
           try {
             await supabase.auth.signOut();
@@ -327,19 +226,13 @@
           errorMessage = 'ایمیل یا رمز عبور اشتباه است.';
         } else if (errorMessage.includes('Email not confirmed')) {
           errorMessage = 'ابتدا ایمیل خود را تأیید کنید.';
-        } else if (
-          errorMessage.toLowerCase().includes('captcha')
-        ) {
-          errorMessage = 'تأیید کپچا ناموفق بود. دوباره تلاش کنید.';
         }
 
         showMessage(errorMessage, 'error');
 
-        // توکن قبلی قابل استفاده مجدد نیست.
-        window.resetCustomerCaptcha();
-
       } finally {
-        window.customerLoginSubmitting = false;
+        loginSubmitting = false;
+        submitBtn.disabled = false;
       }
     });
   </script>
